@@ -1,0 +1,68 @@
+import {useEffect,useState} from 'react';
+import logo from './logo.png';
+import Pages,{TOWNS,PAGES} from './Pages.jsx';
+const stored=()=>{try{return JSON.parse(localStorage.getItem('wa'))}catch{return null}};
+async function api(path,method='GET',body){
+  const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+(stored()?.token||'')},body:body&&JSON.stringify(body)});
+  const d=await r.json().catch(()=>({}));if(!r.ok) throw new Error(d.error||'Server unavailable');return d}
+const data=e=>{e.preventDefault();return Object.fromEntries(new FormData(e.target))};
+const local=d=>new Date(+new Date(d)+3*36e5).toISOString().slice(0,16);
+const towns=TOWNS.map(t=><option key={t}>{t}</option>);
+const when=d=>new Date(d).toLocaleString('en-KE',{dateStyle:'medium',timeStyle:'short',timeZone:'Africa/Nairobi'});
+const Field=({label,...p})=><label className="text-sm font-medium">{label}<input required {...p}/></label>;
+const box="grid gap-3 border-t-4 border-[#052677] bg-white p-5 shadow sm:grid-cols-2";
+
+export default function App(){
+  const [s,setS]=useState(stored),[page,setPage]=useState('flights'),[flights,setFlights]=useState([]),[bookings,setBookings]=useState([]),[agents,setAgents]=useState([]),[pick,setPick]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false),[q,setQ]=useState({from:'',to:'',date:''}),[count,setCount]=useState(1),[edit,setEdit]=useState(null);
+  const role=s?.user.role;
+  const load=async()=>{try{setFlights(await api('flights'));if(s){setBookings(await api('bookings'));if(role==='admin')setAgents(await api('agents'))}}catch(e){setMsg(e.message)}};
+  useEffect(()=>{load()},[s,page]);
+  const run=async fn=>{setBusy(true);setMsg('');try{await fn();await load()}catch(e){setMsg(e.message)}setBusy(false)};
+  const sign=(v)=>{try{v?localStorage.setItem('wa',JSON.stringify(v)):localStorage.removeItem('wa')}catch{}setS(v);setBookings([]);setPage('flights')};
+  const auth=mode=>e=>{const v=data(e);run(async()=>sign(await api('auth/'+mode,'POST',v)))};
+  const shown=flights.filter(f=>(!q.from||f.from===q.from)&&(!q.to||f.to===q.to)&&(!q.date||new Date(f.departsAt).toLocaleDateString('en-CA',{timeZone:'Africa/Nairobi'})===q.date));
+  return <div className="min-h-screen bg-slate-50 text-slate-800">
+    <header className="flex flex-wrap items-center justify-between gap-3 bg-white p-4">
+      <img src={logo} alt="William Air" className="w-52"/>
+      <nav className="flex flex-wrap gap-2">{PAGES.map(p=><button key={p} onClick={()=>setPage(p)}>{p}</button>)}{!s&&<button onClick={()=>setPage('account')}>Agents Login</button>}<button onClick={()=>setPage('flights')}>Flights</button>
+        {s?<><button onClick={()=>setPage('bookings')}>{role==='admin'?'Dashboard':'My bookings'}</button><button onClick={()=>sign(null)}>Log out</button></>:<button onClick={()=>setPage('account')}>Log in / Sign up</button>}</nav>
+    </header>
+    <section className="no-print border-b-4 border-[#EBF32C] bg-[#052677] px-4 py-14 text-white"><h1 className="font-serif text-4xl font-bold">Your Journey. Our Priority.</h1><p>Scheduled, cargo and charter services linking Nairobi, Isiolo, Marsabit and Mombasa.</p></section>
+    <main className="mx-auto max-w-4xl space-y-6 p-4">
+      {msg&&<p role="alert" className="bg-red-100 p-3 text-red-800">{msg}</p>}
+      {page==='account'&&!s&&<div className="grid gap-6">
+        <form className={box} onSubmit={auth('login')}><h2 className="sm:col-span-2">Log in</h2><Field label="Email" name="email" type="email"/><Field label="Password" name="password" type="password"/><button disabled={busy}>Log in</button></form>
+        <form className={box} onSubmit={auth('signup')}><h2 className="sm:col-span-2">Sign up</h2><Field label="Full name" name="name"/><Field label="Email" name="email" type="email"/><Field label="Password (8+ characters)" name="password" type="password" minLength={8}/><label className="text-sm font-medium">Account type<select name="role"><option value="customer">Customer</option><option value="agent">Agent (needs approval)</option></select></label><button disabled={busy}>Create account</button></form></div>}
+      <Pages page={page} api={api} when={when}/>
+      {page==='flights'&&<>
+        <div className={box}><label>From<select onChange={e=>setQ({...q,from:e.target.value})}><option value="">Any</option>{towns}</select></label><label>To<select onChange={e=>setQ({...q,to:e.target.value})}><option value="">Any</option>{towns}</select></label><label>Date<input type="date" onChange={e=>setQ({...q,date:e.target.value})}/></label></div>
+        <h2>Available flights</h2>{!shown.length&&<p>No flights listed for this search.</p>}
+        {shown.map(f=><div key={f._id} className="flex flex-wrap justify-between gap-3 bg-white p-4 shadow">
+          <div><b>{f.from} to {f.to}</b><br/>{when(f.departsAt)}, arrives {when(f.arrivesAt)}<br/>KES {f.price.toLocaleString()} · {f.capacity-f.taken} seats left · {f.status}</div>
+          <div className="flex gap-2 self-center"><button disabled={f.status==='cancelled'||f.taken>=f.capacity} onClick={()=>{if(!s)return setPage('account');setPick(f);setCount(1)}}>Book</button>
+          {role==='admin'&&<button onClick={()=>setEdit(f)}>Edit</button>}
+          {role==='admin'&&<select aria-label="Flight status" value={f.status} onChange={e=>run(()=>api('flights/'+f._id,'PATCH',{status:e.target.value}))}><option>open</option><option disabled={f.taken<f.minimum}>confirmed</option><option>cancelled</option></select>}</div></div>)}
+        {edit&&role==='admin'&&<form key={edit._id} className={box} onSubmit={e=>{const v=data(e);run(async()=>{await api('flights/'+edit._id,'PUT',{...v,departsAt:v.departsAt+'+03:00',arrivesAt:v.arrivesAt+'+03:00'});setEdit(null)})}}>
+          <h2 className="sm:col-span-2">Edit {edit.from} to {edit.to}</h2><Field label="Departs" name="departsAt" type="datetime-local" defaultValue={local(edit.departsAt)}/><Field label="Arrives" name="arrivesAt" type="datetime-local" defaultValue={local(edit.arrivesAt)}/><Field label="Price (KES)" name="price" type="number" min={0} defaultValue={edit.price}/><Field label="Seats" name="capacity" type="number" min={1} defaultValue={edit.capacity}/><button disabled={busy}>Save changes</button><button type="button" onClick={()=>setEdit(null)}>Close</button></form>}
+        {pick&&s&&<form className={box} onSubmit={e=>{const v=data(e);run(async()=>{await api('bookings','POST',{flightId:pick._id,phone:v.phone,passengers:Array.from({length:count},(_,i)=>({name:v['n'+i],idNumber:v['i'+i]}))});setPick(null);setPage('bookings')})}}>
+          <h2 className="sm:col-span-2">{pick.from} to {pick.to}, {when(pick.departsAt)}</h2>
+          <Field label="Passengers" type="number" min={1} max={Math.min(9,pick.capacity-pick.taken)} value={count} onChange={e=>setCount(Math.max(1,Math.min(9,+e.target.value||1)))}/><Field label="Contact phone" name="phone" type="tel"/>
+          {Array.from({length:count},(_,i)=><div key={i} className="contents"><Field label={`Passenger ${i+1} name`} name={'n'+i}/><Field label="ID or passport number" name={'i'+i}/></div>)}
+          <p>Total: KES {(count*pick.price).toLocaleString()}. Seats are held for 30 minutes.</p><button disabled={busy}>Reserve seats</button></form>}
+      </>}
+      {page==='bookings'&&s&&<>
+        {role==='admin'&&<>
+          <form className={box+' no-print'} onSubmit={e=>{const v=data(e),form=e.target;run(async()=>{await api('flights','POST',{...v,departsAt:v.departsAt+'+03:00',arrivesAt:v.arrivesAt+'+03:00'});form.reset()})}}>
+            <h2 className="sm:col-span-2">Add flight</h2><label>From<select name="from">{towns}</select></label><label>To<select name="to" defaultValue="Isiolo">{towns}</select></label>
+            <Field label="Departs" name="departsAt" type="datetime-local"/><Field label="Arrives" name="arrivesAt" type="datetime-local"/><Field label="Price (KES)" name="price" type="number" min={0}/><Field label="Seats" name="capacity" type="number" min={1}/><Field label="Minimum passengers" name="minimum" type="number" min={1}/><button disabled={busy}>Add flight</button></form>
+          <div className="no-print"><h2>Agents</h2>{agents.map(a=><p key={a._id} className="mb-2">{a.name} ({a.email}) <button onClick={()=>run(()=>api('agents/'+a._id,'PATCH',{approved:!a.approved}))}>{a.approved?'Suspend':'Approve'}</button></p>)}</div></>}
+        <h2>Bookings</h2>{role==='admin'&&<p>Paid revenue: KES {bookings.filter(b=>b.status==='paid').reduce((t,b)=>t+b.total,0).toLocaleString()}</p>}
+        {bookings.map(b=><article key={b._id} className="bg-white p-4 shadow"><b>{b.ref}</b> · {b.status}<br/>{b.flight&&`${b.flight.from} to ${b.flight.to}, ${when(b.flight.departsAt)}`}<br/>{b.passengers.map(p=>p.name).join(', ')} · {b.phone} · KES {b.total.toLocaleString()}<br/><small>Booked by {b.user?.name} ({b.user?.role})</small>
+          <div className="no-print mt-2 flex gap-2">{role!=='customer'&&b.status==='held'&&<button onClick={()=>{const n=prompt('Payment method and reference');if(n)run(()=>api('bookings/'+b._id,'PATCH',{status:'paid',paymentNote:n}))}}>Record payment</button>}
+          {role==='admin'&&['held','paid'].includes(b.status)&&<button onClick={()=>confirm('Cancel this booking?')&&run(()=>api('bookings/'+b._id,'PATCH',{status:'cancelled'}))}>Cancel</button>}</div></article>)}
+        {!!bookings.length&&<button className="no-print" onClick={()=>print()}>Print or save as PDF</button>}
+      </>}
+    </main>
+    <footer className="bg-[#052677] p-8 text-center text-white">William Air · Expand Your Horizons<br/>Nairobi: Park Place, Limuru Road, and JKIA Terminal 2 · Isiolo International Airport · Meru Town booking office<br/><a href="mailto:info@flywilliamair.com">info@flywilliamair.com</a></footer>
+    <a href={'https://wa.me/'+(import.meta.env.VITE_WHATSAPP||'')} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp" className="no-print fixed bottom-5 right-5 grid h-14 w-14 place-items-center rounded-full bg-[#25D366] text-3xl shadow-lg">💬</a>
+  </div>}
