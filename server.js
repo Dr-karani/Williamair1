@@ -1,5 +1,6 @@
 import express from 'express';import mongoose from 'mongoose';import bcrypt from 'bcryptjs';import jwt from 'jsonwebtoken';import rateLimit from 'express-rate-limit';import crypto from 'node:crypto';
-const {MONGODB_URI,JWT_SECRET,ADMIN_EMAIL,ADMIN_PASSWORD,PORT=4000}=process.env;
+const {const {JWT_SECRET,ADMIN_EMAIL,ADMIN_PASSWORD,PORT=4000}=process.env;
+const MONGODB_URI=(process.env.MONGODB_URI||'').replace(/[^\x21-\x7E]|["']/g,'').match(/mongodb(\+srv)?:\/\/.+/i)?.[0].replace(/^mongodb(\+srv)?/i,s=>s.toLowerCase());}=process.env;
 if(!MONGODB_URI||!JWT_SECRET) throw new Error('Set MONGODB_URI and JWT_SECRET in .env');
 const {Schema,model}=mongoose;
 const TOWNS=['Nairobi','Isiolo','Marsabit','Mombasa'];
