@@ -4,10 +4,11 @@ const {JWT_SECRET,ADMIN_EMAIL,ADMIN_PASSWORD,PORT=4000}=process.env;
 const MONGODB_URI=(process.env.MONGODB_URI||'').replace(/[^\x21-\x7E]|["']/g,'').match(/mongodb(\+srv)?:\/\/.+/i)?.[0].replace(/^mongodb(\+srv)?/i,m=>m.toLowerCase());
 if(!MONGODB_URI||!JWT_SECRET) throw new Error('Set MONGODB_URI and JWT_SECRET in .env');
 const {Schema,model}=mongoose;
+import {LAYOUTS,seatList} from './seats.js';
 const TOWNS=['Nairobi','Isiolo','Marsabit','Mombasa'];
 const User=model('User',new Schema({name:{type:String,required:true},email:{type:String,required:true,unique:true,lowercase:true},password:String,role:{type:String,enum:['customer','agent','admin'],default:'customer'},approved:{type:Boolean,default:true}}));
-const Flight=model('Flight',new Schema({from:{type:String,enum:TOWNS},to:{type:String,enum:TOWNS},departsAt:{type:Date,required:true},arrivesAt:{type:Date,required:true},price:{type:Number,min:0,required:true},capacity:{type:Number,min:1,required:true},minimum:{type:Number,default:1},taken:{type:Number,default:0},status:{type:String,enum:['open','confirmed','cancelled'],default:'open'}}));
-const Booking=model('Booking',new Schema({ref:{type:String,unique:true},flight:{type:Schema.Types.ObjectId,ref:'Flight'},user:{type:Schema.Types.ObjectId,ref:'User'},passengers:[{_id:false,name:String,idNumber:String}],phone:String,total:Number,status:{type:String,enum:['held','paid','cancelled','expired'],default:'held'},expiresAt:Date,paymentNote:String},{timestamps:true}));
+const Flight=model('Flight',new Schema({from:{type:String,enum:TOWNS},to:{type:String,enum:TOWNS},departsAt:{type:Date,required:true},arrivesAt:{type:Date,required:true},price:{type:Number,min:0,required:true},capacity:{type:Number,min:1,required:true},minimum:{type:Number,default:1},taken:{type:Number,default:0},aircraft:{type:String,enum:Object.keys(LAYOUTS),default:'ATR 72'},seats:[String],status:{type:String,enum:['open','confirmed','cancelled'],default:'open'}}));
+const Booking=model('Booking',new Schema({ref:{type:String,unique:true},flight:{type:Schema.Types.ObjectId,ref:'Flight'},user:{type:Schema.Types.ObjectId,ref:'User'},passengers:[{_id:false,name:String,idNumber:String,seat:String}],phone:String,total:Number,status:{type:String,enum:['held','paid','cancelled','expired'],default:'held'},expiresAt:Date,paymentNote:String},{timestamps:true}));
 
 const app=express();app.use(express.json({limit:'50kb'}));
 const fail=(res,code,error)=>res.status(code).json({error});
@@ -34,19 +35,22 @@ app.post('/api/auth/login',async(req,res)=>{
 // Seat holds expire after 30 minutes; each booking is released only once
 async function release(){
   let b;while((b=await Booking.findOneAndUpdate({status:'held',expiresAt:{$lt:new Date()}},{status:'expired'})))
-    await Flight.updateOne({_id:b.flight},{$inc:{taken:-b.passengers.length}})}
+    await free(b)}
+function free(b){return Flight.updateOne({_id:b.flight},{$inc:{taken:-b.passengers.length},$pull:{seats:{$in:b.passengers.map(p=>p.seat).filter(Boolean)}}})}
 app.get('/api/flights',async(req,res)=>{await release();res.json(await Flight.find({departsAt:{$gt:new Date()}}).sort('departsAt'))});
 app.post('/api/bookings',auth(),async(req,res)=>{
   await release();
   const {flightId,phone}=req.body;
-  const passengers=(Array.isArray(req.body.passengers)?req.body.passengers:[]).map(p=>({name:String(p.name||'').trim(),idNumber:String(p.idNumber||'').trim()}));
+  const passengers=(Array.isArray(req.body.passengers)?req.body.passengers:[]).map(p=>({name:String(p.name||'').trim(),idNumber:String(p.idNumber||'').trim(),seat:String(p.seat||'')}));
   if(!mongoose.isValidObjectId(flightId)||!phone||!passengers.length||passengers.length>9||passengers.some(p=>!p.name||!p.idNumber)) return fail(res,400,'Complete all passenger details');
   const n=passengers.length;
+  const seats=passengers.map(p=>p.seat),flight=await Flight.findById(flightId);
+  if(!flight||new Set(seats).size!==n||seats.some(x=>!seatList(flight.aircraft).includes(x))) return fail(res,400,'Choose a valid seat for each passenger');
   // Atomic check and increment prevents overbooking
-  const f=await Flight.findOneAndUpdate({_id:flightId,status:{$ne:'cancelled'},departsAt:{$gt:new Date()},$expr:{$lte:[{$add:['$taken',n]},'$capacity']}},{$inc:{taken:n}},{new:true});
-  if(!f) return fail(res,409,'Not enough seats on this flight');
+  const f=await Flight.findOneAndUpdate({_id:flightId,seats:{$nin:seats},status:{$ne:'cancelled'},departsAt:{$gt:new Date()},$expr:{$lte:[{$add:['$taken',n]},'$capacity']}},{$inc:{taken:n},$push:{seats:{$each:seats}}},{new:true});
+  if(!f) return fail(res,409,'That seat was just taken. Please choose another');
   try{res.json(await Booking.create({ref:'WA-'+crypto.randomBytes(4).toString('hex').toUpperCase(),flight:f._id,user:req.user._id,passengers,phone,total:n*f.price,expiresAt:new Date(Date.now()+30*60e3)}))}
-  catch(e){await Flight.updateOne({_id:f._id},{$inc:{taken:-n}});throw e}});
+  catch(e){await free({flight:f._id,passengers});throw e}});
 app.get('/api/bookings',auth(),async(req,res)=>{await release();res.json(await Booking.find(req.user.role==='admin'?{}:{user:req.user._id}).populate('flight').populate('user','name role').sort('-createdAt'))});
 app.patch('/api/bookings/:id',auth('admin','agent'),async(req,res)=>{
   const mine=req.user.role==='admin'?{}:{user:req.user._id},{status,paymentNote}=req.body;
@@ -54,13 +58,14 @@ app.patch('/api/bookings/:id',auth('admin','agent'),async(req,res)=>{
   if(status==='paid') b=await Booking.findOneAndUpdate({_id:req.params.id,status:'held',expiresAt:{$gt:new Date()},...mine},{status,paymentNote:String(paymentNote||'')},{new:true});
   else if(status==='cancelled'&&req.user.role==='admin'){
     b=await Booking.findOneAndUpdate({_id:req.params.id,status:{$in:['held','paid']}},{status});
-    if(b) await Flight.updateOne({_id:b.flight},{$inc:{taken:-b.passengers.length}})}
+    if(b) await free(b)}
   b?res.json({ok:true}):fail(res,409,'Booking cannot be changed')});
 
 app.post('/api/flights',auth('admin'),async(req,res)=>{
-  const {from,to,departsAt,arrivesAt,price,capacity,minimum}=req.body;
+  const {from,to,departsAt,arrivesAt,price,aircraft,minimum}=req.body;
+  const capacity=seatList(aircraft).length;
   if(from===to) return fail(res,400,'Choose two different towns');
-  res.json(await Flight.create({from,to,departsAt,arrivesAt,price,capacity,minimum}))});
+  res.json(await Flight.create({from,to,departsAt,arrivesAt,price,capacity,minimum,aircraft}))});
 app.patch('/api/flights/:id',auth('admin'),async(req,res)=>{
   await Flight.updateOne({_id:req.params.id},{status:String(req.body.status)},{runValidators:true});res.json({ok:true})});
 app.put('/api/flights/:id',auth('admin'),async(req,res)=>{
@@ -74,7 +79,7 @@ app.post('/api/lookup',async(req,res)=>{
   const b=await Booking.findOne({ref:String(req.body.ref).trim().toUpperCase()}).populate('flight');
   const last=String(req.body.lastName).trim().toLowerCase();
   if(!b||!b.passengers.some(p=>p.name.toLowerCase().split(/\s+/).at(-1)===last)) return fail(res,404,'No booking matches those details');
-  res.json({ref:b.ref,status:b.status,flight:b.flight,names:b.passengers.map(p=>p.name)})});
+  res.json({ref:b.ref,status:b.status,flight:b.flight,names:b.passengers.map(p=>p.name+' (seat '+(p.seat||'-')+')')})});
 app.get('/api/agents',auth('admin'),async(req,res)=>res.json(await User.find({role:'agent'}).select('name email approved')));
 app.patch('/api/agents/:id',auth('admin'),async(req,res)=>{await User.updateOne({_id:req.params.id,role:'agent'},{approved:!!req.body.approved});res.json({ok:true})});
 

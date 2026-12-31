@@ -1,3 +1,7 @@
 @import "tailwindcss";
 @layer base{input,select{@apply w-full rounded border border-slate-300 p-2}button{@apply cursor-pointer rounded bg-[#052677] px-4 py-2 font-medium text-white disabled:opacity-40}h2{@apply mb-4 font-serif text-2xl font-bold text-[#052677]}}
 @media print{header,footer,.no-print{display:none!important}}
+@keyframes flyin{from{transform:translate(70vw,60px)}to{transform:none}}
+@keyframes bob{50%{translate:0 -14px}}
+.fly{animation:flyin 3s ease-out both,bob 4s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.fly{animation:none}}
