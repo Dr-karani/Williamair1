@@ -2,6 +2,8 @@ import {useEffect,useState} from 'react';
 import {Header,Footer} from './Chrome.jsx';
 import {Hero,Extras} from './Home.jsx';
 import {FaWhatsapp} from 'react-icons/fa';
+import Ticket from './Ticket.jsx';
+import Reports from './Reports.jsx';
 import SeatMap from './SeatMap.jsx';
 import {LAYOUTS} from './seats.js';
 import Pages,{TOWNS} from './Pages.jsx';
@@ -34,7 +36,7 @@ export default function App(){
       {page==='account'&&!s&&<div className="grid gap-6">
         <form className={box} onSubmit={auth('login')}><h2 className="sm:col-span-2">Log in</h2><Field label="Email" name="email" type="email"/><Field label="Password" name="password" type="password"/><button disabled={busy}>Log in</button></form>
         <form className={box} onSubmit={auth('signup')}><h2 className="sm:col-span-2">Sign up</h2><Field label="Full name" name="name"/><Field label="Email" name="email" type="email"/><Field label="Password (8+ characters)" name="password" type="password" minLength={8}/><label className="text-sm font-medium">Account type<select name="role"><option value="customer">Customer</option><option value="agent">Agent (needs approval)</option></select></label><button disabled={busy}>Create account</button></form></div>}
-      <Pages page={page} api={api} when={when}/>
+      <Pages go={go} page={page} api={api} when={when}/>
       {page==='flights'&&<>
         <div className={box}><label>From<select onChange={e=>setQ({...q,from:e.target.value})}><option value="">Any</option>{towns}</select></label><label>To<select onChange={e=>setQ({...q,to:e.target.value})}><option value="">Any</option>{towns}</select></label><label>Date<input type="date" onChange={e=>setQ({...q,date:e.target.value})}/></label></div>
         <h2>Available flights</h2>{!shown.length&&<p>No flights listed for this search.</p>}
@@ -47,6 +49,7 @@ export default function App(){
           <h2 className="sm:col-span-2">Edit {edit.from} to {edit.to}</h2><Field label="Departs" name="departsAt" type="datetime-local" defaultValue={local(edit.departsAt)}/><Field label="Arrives" name="arrivesAt" type="datetime-local" defaultValue={local(edit.arrivesAt)}/><Field label="Price (KES)" name="price" type="number" min={0} defaultValue={edit.price}/><Field label="Seats" name="capacity" type="number" min={1} defaultValue={edit.capacity}/><button disabled={busy}>Save changes</button><button type="button" onClick={()=>setEdit(null)}>Close</button></form>}
         {pick&&s&&<form className={box} onSubmit={e=>{const v=data(e);run(async()=>{await api('bookings','POST',{flightId:pick._id,phone:v.phone,passengers:sel.map(seat=>({seat,name:v['n'+seat],idNumber:v['i'+seat]}))});setPick(null);setPage('bookings')})}}>
           <h2 className="sm:col-span-2">{pick.from} to {pick.to}, {when(pick.departsAt)}</h2>
+          <ol className="flex flex-wrap gap-2 text-sm sm:col-span-2">{['Flight','Seats','Passengers','Reserve'].map((t,i)=><li key={t} className={'rounded-full px-3 py-1 '+(i===0||sel.length&&i<3?'bg-[#052677] text-white':i===1?'bg-[#EBF32C]':'bg-slate-200')}>{i+1}. {t}</li>)}</ol>
           <SeatMap flight={flights.find(f=>f._id===pick._id)||pick} sel={sel} setSel={setSel}/>
           <Field label="Contact phone" name="phone" type="tel"/>
           {sel.map(n=><div key={n} className="contents"><Field label={`Seat ${n}: passenger name`} name={'n'+n}/><Field label={`Seat ${n}: ID or passport number`} name={'i'+n}/></div>)}
@@ -58,8 +61,10 @@ export default function App(){
             <h2 className="sm:col-span-2">Add flight</h2><label>From<select name="from">{towns}</select></label><label>To<select name="to" defaultValue="Isiolo">{towns}</select></label>
             <Field label="Departs" name="departsAt" type="datetime-local"/><Field label="Arrives" name="arrivesAt" type="datetime-local"/><Field label="Price (KES)" name="price" type="number" min={0}/><label>Aircraft<select name="aircraft">{Object.keys(LAYOUTS).map(a=><option key={a}>{a}</option>)}</select></label><Field label="Minimum passengers" name="minimum" type="number" min={1}/><button disabled={busy}>Add flight</button></form>
           <div className="no-print"><h2>Agents</h2>{agents.map(a=><p key={a._id} className="mb-2">{a.name} ({a.email}) <button onClick={()=>run(()=>api('agents/'+a._id,'PATCH',{approved:!a.approved}))}>{a.approved?'Suspend':'Approve'}</button></p>)}</div></>}
+        {role==='admin'&&<Reports flights={flights} bookings={bookings} when={when}/>}
         <h2>Bookings</h2>{role==='admin'&&<p>Paid revenue: KES {bookings.filter(b=>b.status==='paid').reduce((t,b)=>t+b.total,0).toLocaleString()}</p>}
         {bookings.map(b=><article key={b._id} className="bg-white p-4 shadow"><b>{b.ref}</b> · {b.status}<br/>{b.flight&&`${b.flight.from} to ${b.flight.to}, ${when(b.flight.departsAt)}`}<br/>{b.passengers.map(p=>p.name+' (seat '+(p.seat||'-')+')').join(', ')} · {b.phone} · KES {b.total.toLocaleString()}<br/><small>Booked by {b.user?.name} ({b.user?.role})</small>
+          <Ticket b={b} when={when}/>
           <div className="no-print mt-2 flex gap-2">{role!=='customer'&&b.status==='held'&&<button onClick={()=>{const n=prompt('Payment method and reference');if(n)run(()=>api('bookings/'+b._id,'PATCH',{status:'paid',paymentNote:n}))}}>Record payment</button>}
           {role==='admin'&&['held','paid'].includes(b.status)&&<button onClick={()=>confirm('Cancel this booking?')&&run(()=>api('bookings/'+b._id,'PATCH',{status:'cancelled'}))}>Cancel</button>}</div></article>)}
         {!!bookings.length&&<button className="no-print" onClick={()=>print()}>Print or save as PDF</button>}
