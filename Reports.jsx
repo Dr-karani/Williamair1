@@ -7,5 +7,5 @@ export default function Reports({flights,bookings,when}){
     {flights.map(f=>{const r=rows(f),money=bookings.filter(b=>b.flight?._id===f._id&&b.status==='paid').reduce((t,b)=>t+b.total,0),pct=Math.round(100*f.taken/f.capacity);
       return <details key={f._id} className="rounded-xl bg-white p-4 shadow"><summary><b>{f.from} to {f.to}</b>, {when(f.departsAt)} · {f.taken}/{f.capacity} seats · KES {money.toLocaleString()} paid</summary>
         <div className="my-3 h-2 rounded bg-slate-200"><div className="h-2 rounded bg-[#052677]" style={{width:pct+'%'}}/></div>
-        {r.map(p=><p key={p.ref+p.seat} className="border-b py-1 text-sm">{p.seat||'-'} · {p.name} · {p.ref} · {p.status}</p>)}
+        {r.map(p=><p key={p.ref+p.seat} className="border-b py-1 text-sm">{p.seat||'-'} · {p.name} · {p.ref} · {p.status}{p.checkedInAt?' · checked in':''}</p>)}
         <button className="mt-3" disabled={!r.length} onClick={()=>csv(f)}>Download passenger list</button></details>})}</div>}

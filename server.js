@@ -8,9 +8,9 @@ import {LAYOUTS,seatList} from './seats.js';
 const TOWNS=['Nairobi','Isiolo','Marsabit','Mombasa'];
 const User=model('User',new Schema({name:{type:String,required:true},email:{type:String,required:true,unique:true,lowercase:true},password:String,role:{type:String,enum:['customer','agent','admin'],default:'customer'},approved:{type:Boolean,default:true}}));
 const Flight=model('Flight',new Schema({from:{type:String,enum:TOWNS},to:{type:String,enum:TOWNS},departsAt:{type:Date,required:true},arrivesAt:{type:Date,required:true},price:{type:Number,min:0,required:true},capacity:{type:Number,min:1,required:true},minimum:{type:Number,default:1},taken:{type:Number,default:0},aircraft:{type:String,enum:Object.keys(LAYOUTS),default:'ATR 72'},seats:[String],status:{type:String,enum:['open','confirmed','cancelled'],default:'open'}}));
-const Booking=model('Booking',new Schema({ref:{type:String,unique:true},flight:{type:Schema.Types.ObjectId,ref:'Flight'},user:{type:Schema.Types.ObjectId,ref:'User'},passengers:[{_id:false,name:String,idNumber:String,seat:String}],phone:String,total:Number,status:{type:String,enum:['held','paid','cancelled','expired'],default:'held'},expiresAt:Date,paymentNote:String},{timestamps:true}));
+const Booking=model('Booking',new Schema({ref:{type:String,unique:true},flight:{type:Schema.Types.ObjectId,ref:'Flight'},user:{type:Schema.Types.ObjectId,ref:'User'},passengers:[{_id:false,name:String,idNumber:String,seat:String,checkedInAt:Date}],phone:String,total:Number,status:{type:String,enum:['held','paid','cancelled','expired'],default:'held'},expiresAt:Date,paymentNote:String},{timestamps:true}));
 
-const app=express();app.use(express.json({limit:'50kb'}));
+const app=express();app.set('trust proxy',1);app.use(express.json({limit:'50kb'}));
 const fail=(res,code,error)=>res.status(code).json({error});
 const session=u=>({token:jwt.sign({id:u.id},JWT_SECRET,{expiresIn:'8h'}),user:{name:u.name,role:u.role}});
 const auth=(...roles)=>async(req,res,next)=>{
@@ -80,6 +80,23 @@ app.post('/api/lookup',async(req,res)=>{
   const last=String(req.body.lastName).trim().toLowerCase();
   if(!b||!b.passengers.some(p=>p.name.toLowerCase().split(/\s+/).at(-1)===last)) return fail(res,404,'No booking matches those details');
   res.json({ref:b.ref,status:b.status,flight:b.flight,names:b.passengers.map(p=>p.name+' (seat '+(p.seat||'-')+')')})});
+app.use(['/api/verify','/api/checkin'],rateLimit({windowMs:15*60e3,limit:200}));
+app.get('/api/verify/:ref',async(req,res)=>{
+  await release();
+  const b=await Booking.findOne({ref:String(req.params.ref)}).populate('flight');
+  const p=b?.passengers.find(x=>x.seat===String(req.query.seat));
+  if(!p||!b.flight) return fail(res,404,'No such ticket. Do not accept it.');
+  let staff=false;
+  try{const {id}=jwt.verify((req.headers.authorization||'').slice(7),JWT_SECRET);staff=!!await User.exists({_id:id,role:'admin'})}catch{}
+  const {from,to,departsAt,status}=b.flight;
+  res.json({from,to,departsAt,status:status==='cancelled'?'cancelled':b.status,checkedInAt:p.checkedInAt,staff,...(staff&&{name:p.name,idNumber:p.idNumber})})});
+app.post('/api/checkin',auth('admin'),async(req,res)=>{
+  const ref=String(req.body.ref),seat=String(req.body.seat);
+  const b=await Booking.findOne({ref}).populate('flight');
+  if(!b||b.flight?.status==='cancelled') return fail(res,409,'This ticket cannot be checked in');
+  // Atomic: a seat can only be checked in once
+  const r=await Booking.updateOne({_id:b._id,status:'paid',passengers:{$elemMatch:{seat,checkedInAt:null}}},{$set:{'passengers.$.checkedInAt':new Date()}});
+  r.modifiedCount?res.json({ok:true}):fail(res,409,'Already checked in, or not paid')});
 app.get('/api/agents',auth('admin'),async(req,res)=>res.json(await User.find({role:'agent'}).select('name email approved')));
 app.patch('/api/agents/:id',auth('admin'),async(req,res)=>{await User.updateOne({_id:req.params.id,role:'agent'},{approved:!!req.body.approved});res.json({ok:true})});
 
