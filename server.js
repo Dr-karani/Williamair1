@@ -5,10 +5,11 @@ const MONGODB_URI=(process.env.MONGODB_URI||'').replace(/[^\x21-\x7E]|["']/g,'')
 if(!MONGODB_URI||!JWT_SECRET) throw new Error('Set MONGODB_URI and JWT_SECRET in .env');
 const {Schema,model}=mongoose;
 import {LAYOUTS,seatList} from './seats.js';
+import mpesaRoutes from './mpesa.js';
 const TOWNS=['Nairobi','Isiolo','Marsabit','Mombasa'];
 const User=model('User',new Schema({name:{type:String,required:true},email:{type:String,required:true,unique:true,lowercase:true},password:String,role:{type:String,enum:['customer','agent','admin'],default:'customer'},approved:{type:Boolean,default:true}}));
 const Flight=model('Flight',new Schema({from:{type:String,enum:TOWNS},to:{type:String,enum:TOWNS},departsAt:{type:Date,required:true},arrivesAt:{type:Date,required:true},price:{type:Number,min:0,required:true},capacity:{type:Number,min:1,required:true},minimum:{type:Number,default:1},taken:{type:Number,default:0},aircraft:{type:String,enum:Object.keys(LAYOUTS),default:'ATR 72'},seats:[String],status:{type:String,enum:['open','confirmed','delayed','cancelled'],default:'open'},notice:String}));
-const Booking=model('Booking',new Schema({ref:{type:String,unique:true},flight:{type:Schema.Types.ObjectId,ref:'Flight'},user:{type:Schema.Types.ObjectId,ref:'User'},passengers:[{_id:false,name:String,idNumber:String,seat:String,checkedInAt:Date}],phone:String,total:Number,status:{type:String,enum:['held','paid','cancelled','expired'],default:'held'},expiresAt:Date,paymentNote:String,request:{type:{type:String},note:String}},{timestamps:true}));
+const Booking=model('Booking',new Schema({ref:{type:String,unique:true},flight:{type:Schema.Types.ObjectId,ref:'Flight'},user:{type:Schema.Types.ObjectId,ref:'User'},passengers:[{_id:false,name:String,idNumber:String,seat:String,checkedInAt:Date}],phone:String,total:Number,status:{type:String,enum:['held','paid','cancelled','expired'],default:'held'},expiresAt:Date,paymentNote:String,mpesa:{checkouts:[String],at:Date,paidId:String,receipt:String,refund:Boolean},request:{type:{type:String},note:String}},{timestamps:true}));
 
 const app=express();app.set('trust proxy',1);app.use(express.json({limit:'50kb'}));
 const fail=(res,code,error)=>res.status(code).json({error});
@@ -107,6 +108,7 @@ app.delete('/api/bookings/:id/request',auth('admin'),async(req,res)=>{await Book
 app.delete('/api/checkin',auth('admin'),async(req,res)=>{
   const r=await Booking.updateOne({ref:String(req.body.ref),'passengers.seat':String(req.body.seat)},{$unset:{'passengers.$.checkedInAt':1}});
   r.modifiedCount?res.json({ok:true}):fail(res,409,'Nothing to undo')});
+mpesaRoutes(app,{Booking,Flight,auth,fail,release});
 app.get('/api/agents',auth('admin'),async(req,res)=>res.json(await User.find({role:'agent'}).select('name email approved')));
 app.patch('/api/agents/:id',auth('admin'),async(req,res)=>{await User.updateOne({_id:req.params.id,role:'agent'},{approved:!!req.body.approved});res.json({ok:true})});
 

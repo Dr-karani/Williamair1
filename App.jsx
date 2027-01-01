@@ -5,6 +5,7 @@ import {FaWhatsapp} from 'react-icons/fa';
 import Ticket from './Ticket.jsx';
 import Reports from './Reports.jsx';
 import {RouteMap,FareCalendar,Manage} from './Tools.jsx';
+import PayMpesa from './PayMpesa.jsx';
 import SeatMap from './SeatMap.jsx';
 import {LAYOUTS} from './seats.js';
 import Pages,{TOWNS} from './Pages.jsx';
@@ -71,6 +72,9 @@ export default function App(){
         <h2>Bookings</h2>{role==='admin'&&<p>Paid revenue: KES {bookings.filter(b=>b.status==='paid').reduce((t,b)=>t+b.total,0).toLocaleString()}</p>}
         {bookings.map(b=><article key={b._id} className="bg-white p-4 shadow"><b>{b.ref}</b> · {b.status}<br/>{b.flight&&`${b.flight.from} to ${b.flight.to}, ${when(b.flight.departsAt)}`}<br/>{b.passengers.map(p=>p.name+' (seat '+(p.seat||'-')+')').join(', ')} · {b.phone} · KES {b.total.toLocaleString()}<br/><small>Booked by {b.user?.name} ({b.user?.role})</small>
           {['delayed','cancelled'].includes(b.flight?.status)&&<p role="alert" className="mt-2 rounded bg-orange-100 p-2">Flight {b.flight.status}. {b.flight.notice}</p>}
+          <PayMpesa b={b} api={api} done={()=>run(async()=>{})}/>
+          {b.mpesa?.receipt&&<p className="text-sm">M-Pesa receipt: {b.mpesa.receipt}</p>}
+          {b.mpesa?.refund&&<p role="alert" className="mt-2 rounded bg-red-100 p-2">Payment needs a refund or review. Contact the team.</p>}
           <Manage b={b} role={role} api={api} run={run}/>
           <Ticket b={b} when={when}/>
           <div className="no-print mt-2 flex gap-2">{role!=='customer'&&b.status==='held'&&<button onClick={()=>{const n=prompt('Payment method and reference');if(n)run(()=>api('bookings/'+b._id,'PATCH',{status:'paid',paymentNote:n}))}}>Record payment</button>}
