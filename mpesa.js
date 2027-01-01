@@ -23,6 +23,7 @@ export default function mpesaRoutes(app,{Booking,Flight,auth,fail,release}){
     await Booking.updateOne({_id:id},{'mpesa.refund':true})} // money received but no seat
   async function check(b,checkout){
     const q=await call('/mpesa/stkpushquery/v1/query',{CheckoutRequestID:checkout});
+    console.log('M-Pesa check',b.ref,q.ResultCode??q.errorCode,q.ResultDesc??q.errorMessage);
     if(String(q.ResultCode)==='0') await settle(b._id,checkout);
     return q}
   app.post('/api/mpesa/pay/:id',rateLimit({windowMs:10*60e3,limit:20}),auth(),async(req,res)=>{
@@ -41,16 +42,19 @@ export default function mpesaRoutes(app,{Booking,Flight,auth,fail,release}){
   app.get('/api/mpesa/status/:id',auth(),async(req,res)=>{
     let b=await Booking.findOne({_id:req.params.id,user:req.user._id});
     if(!b) return fail(res,404,'Booking not found');
-    let failed;
-    const last=b.mpesa?.checkouts?.at(-1);
-    if(last&&!b.mpesa.paidId){
-      const q=await check(b,last);
-      if(q.ResultCode!==undefined&&!['0','4999'].includes(String(q.ResultCode))) failed=q.ResultDesc;
+    let failed,latest=true;
+    // Check recent prompts, newest first: the passenger may have paid an earlier one
+    for(const id of [...(b.mpesa?.checkouts||[])].reverse().slice(0,3)){
+      if(b.mpesa.paidId) break;
+      const q=await check(b,id);
+      if(latest&&q.ResultCode!==undefined&&!['0','4999'].includes(String(q.ResultCode))) failed=q.ResultDesc;
+      latest=false;
       b=await Booking.findById(b._id)}
     res.json({status:b.status,failed,refund:b.mpesa?.refund})});
   // The callback is public, so it is never trusted on its own
   app.post('/api/mpesa/callback',async(req,res)=>{
     const c=req.body?.Body?.stkCallback;
+    console.log('M-Pesa callback received',c?.ResultCode,c?.ResultDesc);
     const b=c&&await Booking.findOne({'mpesa.checkouts':String(c.CheckoutRequestID)});
     if(b&&c.ResultCode===0){
       await check(b,String(c.CheckoutRequestID));
