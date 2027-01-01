@@ -6,7 +6,7 @@ function Lookup({api,when}){
   const [r,setR]=useState(null),[err,setErr]=useState('');
   const go=async e=>{e.preventDefault();setErr('');setR(null);try{setR(await api('lookup','POST',Object.fromEntries(new FormData(e.target))))}catch(x){setErr(x.message)}};
   return <div className="max-w-md"><form onSubmit={go} className="grid gap-3"><input name="lastName" placeholder="Last name" aria-label="Last name" required/><input name="ref" placeholder="Booking reference" aria-label="Booking reference" required/><button>Find booking</button></form>
-    {err&&<p role="alert">{err}</p>}{r&&<p><b>{r.ref}</b> · {r.status}<br/>{r.flight&&`${r.flight.from} to ${r.flight.to}, ${when(r.flight.departsAt)}`}<br/>{r.names.join(', ')}</p>}</div>}
+    {err&&<p role="alert">{err}</p>}{r&&<p><b>{r.ref}</b> · {r.status}<br/>{r.flight&&`${r.flight.from} to ${r.flight.to}, ${when(r.flight.departsAt)} · flight ${r.flight.status}`}<br/>{r.names.join(', ')}</p>}</div>}
 const schedule=[['Friday and Sunday','Nairobi – Isiolo – Marsabit, and return'],['Friday','Isiolo – Mombasa, and return'],['Monday','Nairobi – Isiolo, and return']];
 const faq=[
 ['How do I book?','Create an account or log in, choose a flight, tap your seats, enter each passenger’s details and reserve.'],

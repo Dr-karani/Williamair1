@@ -7,8 +7,8 @@ const {Schema,model}=mongoose;
 import {LAYOUTS,seatList} from './seats.js';
 const TOWNS=['Nairobi','Isiolo','Marsabit','Mombasa'];
 const User=model('User',new Schema({name:{type:String,required:true},email:{type:String,required:true,unique:true,lowercase:true},password:String,role:{type:String,enum:['customer','agent','admin'],default:'customer'},approved:{type:Boolean,default:true}}));
-const Flight=model('Flight',new Schema({from:{type:String,enum:TOWNS},to:{type:String,enum:TOWNS},departsAt:{type:Date,required:true},arrivesAt:{type:Date,required:true},price:{type:Number,min:0,required:true},capacity:{type:Number,min:1,required:true},minimum:{type:Number,default:1},taken:{type:Number,default:0},aircraft:{type:String,enum:Object.keys(LAYOUTS),default:'ATR 72'},seats:[String],status:{type:String,enum:['open','confirmed','cancelled'],default:'open'}}));
-const Booking=model('Booking',new Schema({ref:{type:String,unique:true},flight:{type:Schema.Types.ObjectId,ref:'Flight'},user:{type:Schema.Types.ObjectId,ref:'User'},passengers:[{_id:false,name:String,idNumber:String,seat:String,checkedInAt:Date}],phone:String,total:Number,status:{type:String,enum:['held','paid','cancelled','expired'],default:'held'},expiresAt:Date,paymentNote:String},{timestamps:true}));
+const Flight=model('Flight',new Schema({from:{type:String,enum:TOWNS},to:{type:String,enum:TOWNS},departsAt:{type:Date,required:true},arrivesAt:{type:Date,required:true},price:{type:Number,min:0,required:true},capacity:{type:Number,min:1,required:true},minimum:{type:Number,default:1},taken:{type:Number,default:0},aircraft:{type:String,enum:Object.keys(LAYOUTS),default:'ATR 72'},seats:[String],status:{type:String,enum:['open','confirmed','delayed','cancelled'],default:'open'},notice:String}));
+const Booking=model('Booking',new Schema({ref:{type:String,unique:true},flight:{type:Schema.Types.ObjectId,ref:'Flight'},user:{type:Schema.Types.ObjectId,ref:'User'},passengers:[{_id:false,name:String,idNumber:String,seat:String,checkedInAt:Date}],phone:String,total:Number,status:{type:String,enum:['held','paid','cancelled','expired'],default:'held'},expiresAt:Date,paymentNote:String,request:{type:{type:String},note:String}},{timestamps:true}));
 
 const app=express();app.set('trust proxy',1);app.use(express.json({limit:'50kb'}));
 const fail=(res,code,error)=>res.status(code).json({error});
@@ -67,7 +67,7 @@ app.post('/api/flights',auth('admin'),async(req,res)=>{
   if(from===to) return fail(res,400,'Choose two different towns');
   res.json(await Flight.create({from,to,departsAt,arrivesAt,price,capacity,minimum,aircraft}))});
 app.patch('/api/flights/:id',auth('admin'),async(req,res)=>{
-  await Flight.updateOne({_id:req.params.id},{status:String(req.body.status)},{runValidators:true});res.json({ok:true})});
+  await Flight.updateOne({_id:req.params.id},{status:String(req.body.status),notice:String(req.body.notice||'').slice(0,200)},{runValidators:true});res.json({ok:true})});
 app.put('/api/flights/:id',auth('admin'),async(req,res)=>{
   const {departsAt,arrivesAt,price,capacity}=req.body;
   if(!(new Date(arrivesAt)>new Date(departsAt))||!(+price>=0)||!(+capacity>=1)) return fail(res,400,'Check the dates, price and seats');
@@ -97,6 +97,11 @@ app.post('/api/checkin',auth('admin'),async(req,res)=>{
   // Atomic: a seat can only be checked in once
   const r=await Booking.updateOne({_id:b._id,status:'paid',passengers:{$elemMatch:{seat,checkedInAt:null}}},{$set:{'passengers.$.checkedInAt':new Date()}});
   r.modifiedCount?res.json({ok:true}):fail(res,409,'Already checked in, or not paid')});
+app.post('/api/bookings/:id/request',auth(),async(req,res)=>{
+  const type=req.body.type==='Cancellation'?'Cancellation':'Date change';
+  const r=await Booking.updateOne({_id:req.params.id,user:req.user._id,status:{$in:['held','paid']}},{request:{type,note:String(req.body.note||'').slice(0,300)}});
+  r.matchedCount?res.json({ok:true}):fail(res,409,'This booking cannot be changed')});
+app.delete('/api/bookings/:id/request',auth('admin'),async(req,res)=>{await Booking.updateOne({_id:req.params.id},{$unset:{request:1}});res.json({ok:true})});
 app.get('/api/agents',auth('admin'),async(req,res)=>res.json(await User.find({role:'agent'}).select('name email approved')));
 app.patch('/api/agents/:id',auth('admin'),async(req,res)=>{await User.updateOne({_id:req.params.id,role:'agent'},{approved:!!req.body.approved});res.json({ok:true})});
 

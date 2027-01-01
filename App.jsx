@@ -4,6 +4,7 @@ import {Hero,Extras} from './Home.jsx';
 import {FaWhatsapp} from 'react-icons/fa';
 import Ticket from './Ticket.jsx';
 import Reports from './Reports.jsx';
+import {RouteMap,FareCalendar,Manage} from './Tools.jsx';
 import SeatMap from './SeatMap.jsx';
 import {LAYOUTS} from './seats.js';
 import Pages,{TOWNS} from './Pages.jsx';
@@ -19,7 +20,7 @@ const Field=({label,...p})=><label className="text-sm font-medium">{label}<input
 const box="grid gap-3 border-t-4 border-[#052677] bg-white p-5 shadow sm:grid-cols-2";
 
 export default function App(){
-  const [s,setS]=useState(stored),[page,setPage]=useState('flights'),[flights,setFlights]=useState([]),[bookings,setBookings]=useState([]),[agents,setAgents]=useState([]),[pick,setPick]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false),[q,setQ]=useState({from:'',to:'',date:''}),[sel,setSel]=useState([]),[edit,setEdit]=useState(null);
+  const [s,setS]=useState(stored),[page,setPage]=useState('flights'),[flights,setFlights]=useState([]),[bookings,setBookings]=useState([]),[agents,setAgents]=useState([]),[pick,setPick]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false),[q,setQ]=useState({from:'',to:'',date:''}),[sel,setSel]=useState([]),[trip,setTrip]=useState('oneway'),[out,setOut]=useState(null),[edit,setEdit]=useState(null);
   const role=s?.user.role;
   const go=p=>{setPage(p);setMsg('');scrollTo(0,0)};
   const load=async()=>{try{setFlights(await api('flights'));if(s){setBookings(await api('bookings'));if(role==='admin')setAgents(await api('agents'))}}catch(e){setMsg(e.message)}};
@@ -27,7 +28,7 @@ export default function App(){
   const run=async fn=>{setBusy(true);setMsg('');try{await fn();await load()}catch(e){setMsg(e.message);setSel([]);await load()}setBusy(false)};
   const sign=(v)=>{try{v?localStorage.setItem('wa',JSON.stringify(v)):localStorage.removeItem('wa')}catch{}setS(v);setBookings([]);setPage('flights')};
   const auth=mode=>e=>{const v=data(e);run(async()=>sign(await api('auth/'+mode,'POST',v)))};
-  const shown=flights.filter(f=>(!q.from||f.from===q.from)&&(!q.to||f.to===q.to)&&(!q.date||new Date(f.departsAt).toLocaleDateString('en-CA',{timeZone:'Africa/Nairobi'})===q.date));
+  const shown=flights.filter(f=>(!out||f.departsAt>out.arrivesAt)&&(!q.from||f.from===q.from)&&(!q.to||f.to===q.to)&&(!q.date||new Date(f.departsAt).toLocaleDateString('en-CA',{timeZone:'Africa/Nairobi'})===q.date));
   return <div className="min-h-screen bg-slate-50 text-slate-800">
     <Header page={page} go={go} s={s} signOut={()=>sign(null)}/>
     {page==='flights'&&<Hero/>}
@@ -38,16 +39,21 @@ export default function App(){
         <form className={box} onSubmit={auth('signup')}><h2 className="sm:col-span-2">Sign up</h2><Field label="Full name" name="name"/><Field label="Email" name="email" type="email"/><Field label="Password (8+ characters)" name="password" type="password" minLength={8}/><label className="text-sm font-medium">Account type<select name="role"><option value="customer">Customer</option><option value="agent">Agent (needs approval)</option></select></label><button disabled={busy}>Create account</button></form></div>}
       <Pages go={go} page={page} api={api} when={when}/>
       {page==='flights'&&<>
-        <div className={box}><label>From<select onChange={e=>setQ({...q,from:e.target.value})}><option value="">Any</option>{towns}</select></label><label>To<select onChange={e=>setQ({...q,to:e.target.value})}><option value="">Any</option>{towns}</select></label><label>Date<input type="date" onChange={e=>setQ({...q,date:e.target.value})}/></label></div>
-        <h2>Available flights</h2>{!shown.length&&<p>No flights listed for this search.</p>}
+        <div className={box}><label>From<select value={q.from} onChange={e=>setQ({...q,from:e.target.value})}><option value="">Any</option>{towns}</select></label><label>To<select value={q.to} onChange={e=>setQ({...q,to:e.target.value})}><option value="">Any</option>{towns}</select></label><label>Date<input type="date" value={q.date} onChange={e=>setQ({...q,date:e.target.value})}/></label></div>
+        <div className="flex gap-2">{[['oneway','One way'],['return','Return']].map(([k,t])=><button key={k} aria-pressed={trip===k} className={trip===k?'':'border border-[#052677] bg-white text-[#052677]'} onClick={()=>{setTrip(k);setOut(null)}}>{t}</button>)}</div>
+        {out&&<p className="rounded bg-yellow-100 p-3">Outbound reserved. Now choose your return flight. <button onClick={()=>{setOut(null);go('bookings')}}>Skip</button></p>}
+        <RouteMap from={q.from} pick={n=>setQ({from:n,to:'',date:''})}/>
+        <h2>Available flights</h2>
+        <FareCalendar flights={flights.filter(f=>(!q.from||f.from===q.from)&&(!q.to||f.to===q.to)&&(!out||f.departsAt>out.arrivesAt))} date={q.date} pick={date=>setQ({...q,date})}/>{!shown.length&&<p>No flights listed for this search.</p>}
         {shown.map(f=><div key={f._id} className="flex flex-wrap justify-between gap-3 bg-white p-4 shadow">
-          <div><b>{f.from} to {f.to}</b><br/>{when(f.departsAt)}, arrives {when(f.arrivesAt)}<br/>KES {f.price.toLocaleString()} · {f.capacity-f.taken} seats left · {f.status}</div>
+          <div><b>{f.from} to {f.to}</b><br/>{when(f.departsAt)}, arrives {when(f.arrivesAt)}<br/>KES {f.price.toLocaleString()} · {f.capacity-f.taken} seats left · <b className={f.status==='cancelled'?'text-red-700':f.status==='delayed'?'text-orange-600':'text-green-700'}>{f.status}</b>{f.notice&&<><br/><small>{f.notice}</small></>}</div>
           <div className="flex gap-2 self-center"><button disabled={f.status==='cancelled'||f.taken>=f.capacity} onClick={()=>{if(!s)return setPage('account');setPick(f);setSel([])}}>Book</button>
           {role==='admin'&&<button onClick={()=>setEdit(f)}>Edit</button>}
-          {role==='admin'&&<select aria-label="Flight status" value={f.status} onChange={e=>run(()=>api('flights/'+f._id,'PATCH',{status:e.target.value}))}><option>open</option><option disabled={f.taken<f.minimum}>confirmed</option><option>cancelled</option></select>}</div></div>)}
+          {role==='admin'&&<select aria-label="Flight status" value={f.status} onChange={e=>{const status=e.target.value,notice=status==='delayed'||status==='cancelled'?prompt('Message to passengers')||'':'';run(()=>api('flights/'+f._id,'PATCH',{status,notice}))}}><option>open</option><option disabled={f.taken<f.minimum}>confirmed</option><option>delayed</option><option>cancelled</option></select>}</div></div>)}
         {edit&&role==='admin'&&<form key={edit._id} className={box} onSubmit={e=>{const v=data(e);run(async()=>{await api('flights/'+edit._id,'PUT',{...v,departsAt:v.departsAt+'+03:00',arrivesAt:v.arrivesAt+'+03:00'});setEdit(null)})}}>
           <h2 className="sm:col-span-2">Edit {edit.from} to {edit.to}</h2><Field label="Departs" name="departsAt" type="datetime-local" defaultValue={local(edit.departsAt)}/><Field label="Arrives" name="arrivesAt" type="datetime-local" defaultValue={local(edit.arrivesAt)}/><Field label="Price (KES)" name="price" type="number" min={0} defaultValue={edit.price}/><Field label="Seats" name="capacity" type="number" min={1} defaultValue={edit.capacity}/><button disabled={busy}>Save changes</button><button type="button" onClick={()=>setEdit(null)}>Close</button></form>}
-        {pick&&s&&<form className={box} onSubmit={e=>{const v=data(e);run(async()=>{await api('bookings','POST',{flightId:pick._id,phone:v.phone,passengers:sel.map(seat=>({seat,name:v['n'+seat],idNumber:v['i'+seat]}))});setPick(null);setPage('bookings')})}}>
+        {pick&&s&&<form className={box} onSubmit={e=>{const v=data(e);run(async()=>{await api('bookings','POST',{flightId:pick._id,phone:v.phone,passengers:sel.map(seat=>({seat,name:v['n'+seat],idNumber:v['i'+seat]}))});
+            if(trip==='return'&&!out){setOut(pick);setQ({from:pick.to,to:pick.from,date:''});setSel([]);setPick(null)}else{setOut(null);setPick(null);go('bookings')}})}}>
           <h2 className="sm:col-span-2">{pick.from} to {pick.to}, {when(pick.departsAt)}</h2>
           <ol className="flex flex-wrap gap-2 text-sm sm:col-span-2">{['Flight','Seats','Passengers','Reserve'].map((t,i)=><li key={t} className={'rounded-full px-3 py-1 '+(i===0||sel.length&&i<3?'bg-[#052677] text-white':i===1?'bg-[#EBF32C]':'bg-slate-200')}>{i+1}. {t}</li>)}</ol>
           <SeatMap flight={flights.find(f=>f._id===pick._id)||pick} sel={sel} setSel={setSel}/>
@@ -64,6 +70,8 @@ export default function App(){
         {role==='admin'&&<Reports flights={flights} bookings={bookings} when={when}/>}
         <h2>Bookings</h2>{role==='admin'&&<p>Paid revenue: KES {bookings.filter(b=>b.status==='paid').reduce((t,b)=>t+b.total,0).toLocaleString()}</p>}
         {bookings.map(b=><article key={b._id} className="bg-white p-4 shadow"><b>{b.ref}</b> · {b.status}<br/>{b.flight&&`${b.flight.from} to ${b.flight.to}, ${when(b.flight.departsAt)}`}<br/>{b.passengers.map(p=>p.name+' (seat '+(p.seat||'-')+')').join(', ')} · {b.phone} · KES {b.total.toLocaleString()}<br/><small>Booked by {b.user?.name} ({b.user?.role})</small>
+          {['delayed','cancelled'].includes(b.flight?.status)&&<p role="alert" className="mt-2 rounded bg-orange-100 p-2">Flight {b.flight.status}. {b.flight.notice}</p>}
+          <Manage b={b} role={role} api={api} run={run}/>
           <Ticket b={b} when={when}/>
           <div className="no-print mt-2 flex gap-2">{role!=='customer'&&b.status==='held'&&<button onClick={()=>{const n=prompt('Payment method and reference');if(n)run(()=>api('bookings/'+b._id,'PATCH',{status:'paid',paymentNote:n}))}}>Record payment</button>}
           {role==='admin'&&['held','paid'].includes(b.status)&&<button onClick={()=>confirm('Cancel this booking?')&&run(()=>api('bookings/'+b._id,'PATCH',{status:'cancelled'}))}>Cancel</button>}</div></article>)}
