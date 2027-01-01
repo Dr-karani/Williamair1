@@ -94,6 +94,8 @@ app.post('/api/checkin',auth('admin'),async(req,res)=>{
   const ref=String(req.body.ref),seat=String(req.body.seat);
   const b=await Booking.findOne({ref}).populate('flight');
   if(!b||b.flight?.status==='cancelled') return fail(res,409,'This ticket cannot be checked in');
+  const day=d=>new Date(d).toLocaleDateString('en-CA',{timeZone:'Africa/Nairobi'});
+  if(day(b.flight.departsAt)!==day(Date.now())) return fail(res,409,'Check-in is only allowed on the day of departure');
   // Atomic: a seat can only be checked in once
   const r=await Booking.updateOne({_id:b._id,status:'paid',passengers:{$elemMatch:{seat,checkedInAt:null}}},{$set:{'passengers.$.checkedInAt':new Date()}});
   r.modifiedCount?res.json({ok:true}):fail(res,409,'Already checked in, or not paid')});
@@ -102,6 +104,9 @@ app.post('/api/bookings/:id/request',auth(),async(req,res)=>{
   const r=await Booking.updateOne({_id:req.params.id,user:req.user._id,status:{$in:['held','paid']}},{request:{type,note:String(req.body.note||'').slice(0,300)}});
   r.matchedCount?res.json({ok:true}):fail(res,409,'This booking cannot be changed')});
 app.delete('/api/bookings/:id/request',auth('admin'),async(req,res)=>{await Booking.updateOne({_id:req.params.id},{$unset:{request:1}});res.json({ok:true})});
+app.delete('/api/checkin',auth('admin'),async(req,res)=>{
+  const r=await Booking.updateOne({ref:String(req.body.ref),'passengers.seat':String(req.body.seat)},{$unset:{'passengers.$.checkedInAt':1}});
+  r.modifiedCount?res.json({ok:true}):fail(res,409,'Nothing to undo')});
 app.get('/api/agents',auth('admin'),async(req,res)=>res.json(await User.find({role:'agent'}).select('name email approved')));
 app.patch('/api/agents/:id',auth('admin'),async(req,res)=>{await User.updateOne({_id:req.params.id,role:'agent'},{approved:!!req.body.approved});res.json({ok:true})});
 
