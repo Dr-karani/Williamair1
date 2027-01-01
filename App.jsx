@@ -1,10 +1,10 @@
 import {useEffect,useState} from 'react';
-import logo from './logo.png';
+import {Header,Footer} from './Chrome.jsx';
 import {Hero,Extras} from './Home.jsx';
 import {FaWhatsapp} from 'react-icons/fa';
 import SeatMap from './SeatMap.jsx';
 import {LAYOUTS} from './seats.js';
-import Pages,{TOWNS,PAGES} from './Pages.jsx';
+import Pages,{TOWNS} from './Pages.jsx';
 const stored=()=>{try{return JSON.parse(localStorage.getItem('wa'))}catch{return null}};
 async function api(path,method='GET',body){
   const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json',Authorization:'Bearer '+(stored()?.token||'')},body:body&&JSON.stringify(body)});
@@ -19,6 +19,7 @@ const box="grid gap-3 border-t-4 border-[#052677] bg-white p-5 shadow sm:grid-co
 export default function App(){
   const [s,setS]=useState(stored),[page,setPage]=useState('flights'),[flights,setFlights]=useState([]),[bookings,setBookings]=useState([]),[agents,setAgents]=useState([]),[pick,setPick]=useState(null),[msg,setMsg]=useState(''),[busy,setBusy]=useState(false),[q,setQ]=useState({from:'',to:'',date:''}),[sel,setSel]=useState([]),[edit,setEdit]=useState(null);
   const role=s?.user.role;
+  const go=p=>{setPage(p);setMsg('');scrollTo(0,0)};
   const load=async()=>{try{setFlights(await api('flights'));if(s){setBookings(await api('bookings'));if(role==='admin')setAgents(await api('agents'))}}catch(e){setMsg(e.message)}};
   useEffect(()=>{load()},[s,page]);
   const run=async fn=>{setBusy(true);setMsg('');try{await fn();await load()}catch(e){setMsg(e.message);setSel([]);await load()}setBusy(false)};
@@ -26,13 +27,9 @@ export default function App(){
   const auth=mode=>e=>{const v=data(e);run(async()=>sign(await api('auth/'+mode,'POST',v)))};
   const shown=flights.filter(f=>(!q.from||f.from===q.from)&&(!q.to||f.to===q.to)&&(!q.date||new Date(f.departsAt).toLocaleDateString('en-CA',{timeZone:'Africa/Nairobi'})===q.date));
   return <div className="min-h-screen bg-slate-50 text-slate-800">
-    <header className="flex flex-wrap items-center justify-between gap-3 bg-white p-4">
-      <img src={logo} alt="William Air" className="w-52"/>
-      <nav className="flex flex-wrap gap-2">{PAGES.map(p=><button className="bg-transparent px-2 text-[#052677] hover:underline" key={p} onClick={()=>setPage(p)}>{p}</button>)}{!s&&<button className="bg-transparent px-2 text-[#052677] hover:underline" onClick={()=>setPage('account')}>Agents Login</button>}<button className="bg-transparent px-2 text-[#052677] hover:underline" onClick={()=>setPage('flights')}>Home</button>
-        {s?<><button className="bg-transparent px-2 text-[#052677] hover:underline" onClick={()=>setPage('bookings')}>{role==='admin'?'Dashboard':'My bookings'}</button><button className="bg-transparent px-2 text-[#052677] hover:underline" onClick={()=>sign(null)}>Log out</button></>:<button className="bg-transparent px-2 text-[#052677] hover:underline" onClick={()=>setPage('account')}>Log in / Sign up</button>}</nav>
-    </header>
+    <Header page={page} go={go} s={s} signOut={()=>sign(null)}/>
     {page==='flights'&&<Hero/>}
-    <main id="book" className="mx-auto max-w-4xl space-y-6 p-4">
+    <main id="book" className="mx-auto max-w-6xl space-y-6 p-4">
       {msg&&<p role="alert" className="bg-red-100 p-3 text-red-800">{msg}</p>}
       {page==='account'&&!s&&<div className="grid gap-6">
         <form className={box} onSubmit={auth('login')}><h2 className="sm:col-span-2">Log in</h2><Field label="Email" name="email" type="email"/><Field label="Password" name="password" type="password"/><button disabled={busy}>Log in</button></form>
@@ -69,6 +66,6 @@ export default function App(){
       </>}
     </main>
     {page==='flights'&&<Extras/>}
-    <footer className="bg-[#052677] p-8 text-center text-white">William Air · Expand Your Horizons<br/>Nairobi: Park Place, Limuru Road, and JKIA Terminal 2 · Isiolo International Airport · Meru Town booking office<br/><a href="mailto:info@flywilliamair.com">info@flywilliamair.com</a></footer>
+    <Footer go={go}/>
     <a href={'https://wa.me/'+(import.meta.env.VITE_WHATSAPP||'')} target="_blank" rel="noreferrer" aria-label="Chat on WhatsApp" className="no-print fixed bottom-5 right-5 grid h-14 w-14 place-items-center rounded-full bg-[#25D366] text-4xl text-white shadow-lg"><FaWhatsapp aria-hidden="true"/></a>
   </div>}
